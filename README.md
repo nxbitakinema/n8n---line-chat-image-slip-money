@@ -1,3 +1,11 @@
+
+![1774361080961](https://github.com/user-attachments/assets/0a21f706-8472-4c54-accf-f83d58bded39)
+
+
+https://github.com/user-attachments/assets/8781e283-bcf0-4746-a2d5-d3baa6a5e8a0
+
+
+
 # โปรเจคนี้ใช้ NGROK ในการเชื่อมต่อกับ LINE
 
 # การตั้งค่า n8n แบบ Standalone
