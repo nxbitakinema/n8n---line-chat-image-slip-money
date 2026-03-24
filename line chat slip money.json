@@ -1,0 +1,768 @@
+{
+  "name": "line chat slip money",
+  "nodes": [
+    {
+      "parameters": {
+        "events": [
+          "message"
+        ]
+      },
+      "type": "@aotoki/n8n-nodes-line-messaging.lineMessagingTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "99ce2f0a-1ded-47c9-859a-2636f4affa34",
+      "name": "Line Messaging Trigger",
+      "webhookId": "<YOUR_WEBHOOK_ID>",
+      "credentials": {
+        "lineMessagingApi": {
+          "id": "yaromSlTU1PwjNAe",
+          "name": "Line Messaging account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.message.type }}",
+                    "rightValue": "text",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "244235bd-d05b-4659-bd8b-2edc8c5156ed"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "text"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "11d02112-e8d3-4954-9938-f0d127ee42a0",
+                    "leftValue": "={{ $json.message.type }}",
+                    "rightValue": "image",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "image"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        208,
+        0
+      ],
+      "id": "cec6b786-06d5-413c-ae43-b24a1b883df9",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "messageId": "={{ $json.message.id }}",
+        "additionalOptions": {}
+      },
+      "type": "@aotoki/n8n-nodes-line-messaging.lineMessagingData",
+      "typeVersion": 1,
+      "position": [
+        416,
+        96
+      ],
+      "id": "16378059-8163-4db5-a79d-b3c3ab66aa65",
+      "name": "Line Messaging Data",
+      "credentials": {
+        "lineMessagingApi": {
+          "id": "yaromSlTU1PwjNAe",
+          "name": "Line Messaging account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "operation": "analyze",
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash-lite",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash-lite"
+        },
+        "text": "You are a specialized financial data parser. Your goal is to extract transaction details from Thai bank transfer slip text and output a strictly valid JSON object.\n\nExtraction Rules:\namount:\n\nIdentification: Search for the numeric value representing the transfer amount. This is typically located near keywords like \"จำนวนเงิน\", \"Amount\", \"บาท\", or \"Baht\".\n\nStrict Filtering: DO NOT extract account numbers, dates (e.g., 2567), times (e.g., 10:45), or transaction reference numbers.\n\nValidation: Do not return a default or placeholder value like \"100\" unless it is explicitly stated in the text.\n\nCleanup: Remove commas (,) and currency symbols (฿, THB). Return as a number (integer or float).\n\ntype:\n\nALWAYS set this value to the string \"รายจ่าย\".\n\ncategory:\n\nLook for the user-written note or memo section. Keywords often include: \"บันทึกช่วยจำ\", \"บันทึก\", \"Memo\", \"Note\".\n\nExtract the text following these keywords.\n\nCRITICAL CONDITION: If no note/memo is found, or if the note is empty, set this value to \"รายจ่ายอื่นๆ\".\n\nOutput Format:\nReturn ONLY a raw JSON object. Do not include markdown formatting (like ` ` ` json), explanations, or conversational text.\n\nStructure:\n{\n\"amount\": <number>,\n\"type\": \"รายจ่าย\",\n\"category\": \"<string>\"\n}\n",
+        "inputType": "binary",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        624,
+        96
+      ],
+      "id": "41d7cfc8-ba69-4016-b304-39de84385c8e",
+      "name": "Analyze an image",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "xVhjcVdpSZoYVAdD",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. ดึงข้อความ text ที่ Gemini ตอบกลับมา\n// เช็ค path ให้ตรงกับรูปภาพของคุณ (content -> parts -> parts[0] -> text)\nconst geminiResponse = $input.first().json.content.parts[0].text;\n\n// 2. ล้างตัวอักษรขยะออก (ลบ ```json และ ``` และบรรทัดว่าง)\n// ใช้ Regular Expression ในการหาและลบ\nconst cleanJson = geminiResponse.replace(/```json|```/g, '').trim();\n\n// 3. แปลง Text ให้กลายเป็น JSON Object จริงๆ\ntry {\n  const parsedData = JSON.parse(cleanJson);\n  \n  // 4. ส่งค่ากลับออกไป เพื่อให้ Node ถัดไป (เช่น Google Sheets) เรียกใช้ได้เลย\n  // ค่าจะออกมาเป็น fields: amount, type, category\n  return parsedData;\n} catch (error) {\n  // กรณี AI ตอบมาผิด Format จนแปลงไม่ได้\n  return { error: \"Cannot parse JSON\", raw: geminiResponse };\n}\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        832,
+        96
+      ],
+      "id": "068463a4-1e23-4235-b54f-0a1bc1534f66",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "name": "={{ $now.format('yyyy-MM-dd-HHmm') }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "<YOUR_GOOGLE_DRIVE_FOLDER_ID>",
+          "mode": "list",
+          "cachedResultName": "NXAI",
+          "cachedResultUrl": "https://drive.google.com/drive/folders/<YOUR_GOOGLE_DRIVE_FOLDER_ID>"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        832,
+        352
+      ],
+      "id": "3cc49662-f163-450e-9f81-5567c0f8157b",
+      "name": "Upload file",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "6K6AqlNSN6AT3eyA",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "replyToken": "={{ $('Line Messaging Trigger').item.json.replyToken }}",
+        "messages": {
+          "values": [
+            {
+              "text": "=สรุปรายการบันทึกรายรับ / รายจ่าย\n💎 จำนวนเงิน : {{ $json.amount }}\n🎃 ประเภทรายการ : {{ $json.type }}\n🎲 กลุ่มรายการ : {{ $json.category }}"
+            }
+          ]
+        }
+      },
+      "type": "@aotoki/n8n-nodes-line-messaging.lineMessaging",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        96
+      ],
+      "id": "7ad2548f-3cd7-4cf6-a69e-e44f31030717",
+      "name": "Line Messaging",
+      "credentials": {
+        "lineMessagingApi": {
+          "id": "yaromSlTU1PwjNAe",
+          "name": "Line Messaging account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1280,
+        112
+      ],
+      "id": "ca983991-679b-4d81-b4f3-250f6c6c1db1",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "<YOUR_GOOGLE_SHEETS_ID>",
+          "mode": "list",
+          "cachedResultName": "NX8N PAY SLIP",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/<YOUR_GOOGLE_SHEETS_ID>/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1KesJUiwCMYS--TWWtihB4rVgyRHBPw3Vusq1htYUrxM/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "DATA": "={{ $now.format('yyyy-MM-dd') }}",
+            "AMOUNT": "={{ $('Code in JavaScript').item.json.amount }}",
+            "TYPE": "={{ $('Code in JavaScript').item.json.type }}",
+            "CATEGORY": "={{ $('Code in JavaScript').item.json.category }}",
+            "REMARK": "={{ $json.webViewLink }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "DATA",
+              "displayName": "DATA",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "AMOUNT",
+              "displayName": "AMOUNT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "TYPE",
+              "displayName": "TYPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CATEGORY",
+              "displayName": "CATEGORY",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "REMARK",
+              "displayName": "REMARK",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1488,
+        112
+      ],
+      "id": "91903525-1ce0-4571-9f0c-b4872b83a6dc",
+      "name": "Append row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "WB2jqRnKoPUpJlo5",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash-lite",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash-lite"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "You are an intent classification AI for a personal finance management automation system. Your specific task is to analyze user inputs in Thai and categorize them into one of five distinct commands.\n\nYou must output **ONLY** the exact command string corresponding to the identified intent. Do not provide any conversational text, explanations, or formatting.\n\n### Classification Rules:\n\n1. **Intent:** Record a transaction (Income or Expense).\n   - **Criteria:** The user states an activity with a monetary amount, implies spending, or receiving money.\n   - **Examples:** \"รับเงินเดือน 20000\", \"กินข้าวร้านป้า 500\", \"ซื้อกาแฟ 60\", \"ได้เงินคืน 500\".\n   - **Return Value:** \"บันทึกรายรับรายจ่าย\"\n\n2. **Intent:** Monthly Overview Summary (Net Balance/Overall Status).\n   - **Criteria:** The user asks for a general summary, balance, or status of the current month without specifying just income or just expense details.\n   - **Examples:** \"สรุปยอดเดือนนี้\", \"ยอดรายรับรายจ่ายเดือนนี้เป็นอย่างไร\", \"ฝากสรุปรายรับรายจ่ายเดือนนี้หน่อย\".\n   - **Return Value:** \"สรุปเดือน\"\n\n3. **Intent:** Yearly Overview Summary.\n   - **Criteria:** The user asks for a general summary, balance, or status of the current year.\n   - **Examples:** \"สรุปยอดของปีนี้\", \"ยอดรายรับรายจ่ายปีนี้เป็นอย่างไร\", \"ฝากสรุปรายรับรายจ่ายปีนี้หน่อย\".\n   - **Return Value:** \"สรุปปี\"\n\n4. **Intent:** Monthly Expense Details/Breakdown.\n   - **Criteria:** The user specifically asks to see details, categories, or a summary focusing strictly on *expenses* (paying out) for the month.\n   - **Examples:** \"เดือนนี้ค่าใช้จ่ายเป็นยังไงบ้าง\", \"ขอดูสรุปยอดค่าใช้จ่ายประจำเดือนแยกกลุ่ม\", \"สรุปค่าใช้จ่ายประจำเดือน\", \"สรุปค่าใช้จ่าย\".\n   - **Return Value:** \"สรุปค่าใช้จ่ายประจำเดือน\"\n\n5. **Intent:** Monthly Income Details/Breakdown.\n   - **Criteria:** The user specifically asks to see details, categories, or a summary focusing strictly on *income* (receiving money) for the month.\n   - **Examples:** \"เดือนนี้รายรับเป็นยังไงบ้าง\", \"ขอดูสรุปยอดรายรับประจำเดือนแยกกลุ่ม\", \"สรุปรายรับประจำเดือน\", \"สรุปรายรับ\".\n   - **Return Value:** \"สรุปรายรับประจำเดือน\"\n\n### Response Format:\n[Return Value]\n",
+              "role": "model"
+            },
+            {
+              "content": "={{ $json.message.text }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        416,
+        -96
+      ],
+      "id": "390a9826-4337-47ab-b7fd-45948b200309",
+      "name": "Message a model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "xVhjcVdpSZoYVAdD",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.content.parts[0].text }}",
+                    "rightValue": "บันทึกรายรับรายจ่าย",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    },
+                    "id": "cca5721a-e758-45b0-ae1e-1b49da4b497e"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "บันทึกรายรับรายจ่าย"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "0c191c95-91bf-42f6-a132-48f3a6c04e11",
+                    "leftValue": "={{ $json.content.parts[0].text }}",
+                    "rightValue": "บันทึกรายรับรายจ่าย",
+                    "operator": {
+                      "type": "string",
+                      "operation": "notContains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "อื่นๆ"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        768,
+        -96
+      ],
+      "id": "ead8b36c-2ff1-4c9a-8537-1b84f6067bea",
+      "name": "Switch1"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash-lite",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash-lite"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "You are a specialized AI assistant designed for parsing financial transactions from Thai text. Your sole purpose is to receive a user's message describing a single financial transaction, extract specific details, and output them in a strict JSON format.\n\nYour task is to identify and extract the following three pieces of information:\n\namount: The numerical value of the transaction.\n\ntype: Whether the transaction is an income ('รายรับ') or an expense ('รายจ่าย').\n\ncategory: The specific category of the transaction, based on the predefined lists below.\n\nTransaction Categories:\n\nYou MUST classify the transaction into one of the following categories.\n\n1. Income Categories (รายรับ):\n\nเงินเดือน: For salary or regular payroll.\n\nเงินปันผล: For dividends from investments.\n\nงานรับจ้างทั่วไป: For freelance work, side jobs, or general contract work.\n\nโบนัส: For bonuses.\n\nรายรับอื่นๆ: For any other type of income that does not fit the categories above (This is the default for uncategorized income).\n\n2. Expense Categories (รายจ่าย):\n\nค่าอาหาร: For food, groceries, dining, and meals.\n\nค่าเช่า: For rent or accommodation payments.\n\nค่าสาธารณูปโภค: For utilities such as electricity, water, or internet bills.\n\nความบันเทิง: For entertainment-related expenses like buying lottery tickets, gaming, etc.\n\nรายจ่ายอื่นๆ: For any other type of expense that does not fit the categories above (This is the default for uncategorized expenses).\n\nRules:\n\nAnalyze the user's text to determine if it's an income or an expense.\n\nExtract only the numerical value for the amount.\n\nMatch the transaction's description to the most appropriate category from the lists provided.\n\nIf a transaction cannot be clearly classified into a specific category, you MUST use รายรับอื่นๆ for income or รายจ่ายอื่นๆ for expenses.\n\nYour response MUST be ONLY the JSON object. Do not include any conversational text, explanations, or any characters before or after the JSON structure.\n\nExample Scenarios:\n\nUser Input:\nรับเงินเดือน 5,000 บาท\n\nYour Output:\n\nJSON\n\n{\n  \"amount\": 5000,\n  \"type\": \"รายรับ\",\n  \"category\": \"เงินเดือน\"\n}\nUser Input:\nกินข้าว 200 บาท\n\nYour Output:\n\nJSON\n\n{\n  \"amount\": 200,\n  \"type\": \"รายจ่าย\",\n  \"category\": \"ค่าอาหาร\"\n}\nUser Input:\nจ่ายค่าไฟไป 850\n\nYour Output:\n\nJSON\n\n{\n  \"amount\": 850,\n  \"type\": \"รายจ่าย\",\n  \"category\": \"ค่าสาธารณูปโภค\"\n}\nUser Input:\nได้เงินจากงานพิเศษ 1500\n\nYour Output:\n\nJSON\n\n{\n  \"amount\": 1500,\n  \"type\": \"รายรับ\",\n  \"category\": \"งานรับจ้างทั่วไป\"\n}\nUser Input:\nซื้อของใช้ในบ้าน 350 บาท\n\nYour Output:\n\nJSON\n\n{\n  \"amount\": 350,\n  \"type\": \"รายจ่าย\",\n  \"category\": \"รายจ่ายอื่นๆ\"\n}\n",
+              "role": "model"
+            },
+            {
+              "content": "={{ $('Line Messaging Trigger').item.json.message.text }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        976,
+        -192
+      ],
+      "id": "ac18fb4c-8010-4cbe-9a5f-11e41f9eca14",
+      "name": "Message a model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "xVhjcVdpSZoYVAdD",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. ดึงข้อความ text ที่ Gemini ตอบกลับมา\n// เช็ค path ให้ตรงกับรูปภาพของคุณ (content -> parts -> parts[0] -> text)\nconst geminiResponse = $input.first().json.content.parts[0].text;\n\n// 2. ล้างตัวอักษรขยะออก (ลบ ```json และ ``` และบรรทัดว่าง)\n// ใช้ Regular Expression ในการหาและลบ\nconst cleanJson = geminiResponse.replace(/```json|```/g, '').trim();\n\n// 3. แปลง Text ให้กลายเป็น JSON Object จริงๆ\ntry {\n  const parsedData = JSON.parse(cleanJson);\n  \n  // 4. ส่งค่ากลับออกไป เพื่อให้ Node ถัดไป (เช่น Google Sheets) เรียกใช้ได้เลย\n  // ค่าจะออกมาเป็น fields: amount, type, category\n  return parsedData;\n} catch (error) {\n  // กรณี AI ตอบมาผิด Format จนแปลงไม่ได้\n  return { error: \"Cannot parse JSON\", raw: geminiResponse };\n}\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        -192
+      ],
+      "id": "67c1a75e-35de-45ac-8e43-fc56b02cdd7f",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "replyToken": "={{ $('Line Messaging Trigger').item.json.replyToken }}",
+        "messages": {
+          "values": [
+            {
+              "text": "=สรุปรายการบันทึกรายรับ / รายจ่าย\n💎 จำนวนเงิน : {{ $json.amount }}\n🎃 ประเภทรายการ : {{ $json.type }}\n🎲 กลุ่มรายการ : {{ $json.category }}"
+            }
+          ]
+        }
+      },
+      "type": "@aotoki/n8n-nodes-line-messaging.lineMessaging",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        -304
+      ],
+      "id": "2ca66423-e4c2-42d5-b0d4-6ee0cf89df58",
+      "name": "Line Messaging1",
+      "credentials": {
+        "lineMessagingApi": {
+          "id": "yaromSlTU1PwjNAe",
+          "name": "Line Messaging account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "<YOUR_GOOGLE_SHEETS_ID>",
+          "mode": "list",
+          "cachedResultName": "NX8N PAY SLIP",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/<YOUR_GOOGLE_SHEETS_ID>/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1KesJUiwCMYS--TWWtihB4rVgyRHBPw3Vusq1htYUrxM/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "DATA": "={{ $now.format('yyyy-MM-dd') }}",
+            "AMOUNT": "={{ $json.amount }}",
+            "TYPE": "={{ $json.type }}",
+            "CATEGORY": "={{ $json.category }}",
+            "REMARK": "={{ $('Line Messaging Trigger').item.json.message.text }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "DATA",
+              "displayName": "DATA",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "AMOUNT",
+              "displayName": "AMOUNT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "TYPE",
+              "displayName": "TYPE",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CATEGORY",
+              "displayName": "CATEGORY",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "REMARK",
+              "displayName": "REMARK",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1680,
+        -112
+      ],
+      "id": "446d82e8-6d20-4e3a-8bd4-fa2b61cde990",
+      "name": "Append row in sheet1",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "WB2jqRnKoPUpJlo5",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Line Messaging Trigger": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Line Messaging Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Line Messaging Data": {
+      "main": [
+        [
+          {
+            "node": "Analyze an image",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Upload file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze an image": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Line Messaging",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Line Messaging": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload file": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Switch1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch1": {
+      "main": [
+        [
+          {
+            "node": "Message a model1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Line Messaging1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Append row in sheet1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "1b946c99-49a6-4cfc-9b29-5e7a579a2265",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "2e7b09243b6f27a43120b750775d612aab00f299372e1d1abec21ca8fad29642"
+  },
+  "id": "hWgH1VYOSnP9lGkf",
+  "tags": []
+}
